@@ -82,4 +82,87 @@ final class CaseLogTests: XCTestCase {
         let data = DischargeListPDF.render(cases: [], week: week)
         XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "%PDF")
     }
+
+    // MARK: Excel export
+
+    func testZipChecksumAndColumnLetters() {
+        XCTAssertEqual(CRC32.checksum(Data("123456789".utf8)), 0xCBF4_3926)
+        XCTAssertEqual(XLSXWorkbook.columnLetter(0), "A")
+        XCTAssertEqual(XLSXWorkbook.columnLetter(25), "Z")
+        XCTAssertEqual(XLSXWorkbook.columnLetter(26), "AA")
+        XCTAssertEqual(XLSXWorkbook.columnLetter(41), "AP")
+    }
+
+    func testExcelDateSerial() {
+        // Excel shows 45636 as 12/10/2024.
+        XCTAssertEqual(XLSXWorkbook.excelSerial(for: date(2024, 12, 10), calendar: DischargeWeek.calendar), 45636)
+    }
+
+    func testTristarColumnsMatchSpreadsheet() {
+        let header = DischargeListXLSX.tristarHeader
+        XCTAssertEqual(header.count, 42)
+        XCTAssertEqual(header.first, "First Name")
+        XCTAssertEqual(header[9], "Procedure 1")
+        XCTAssertEqual(header[16], "Postoperative Event #1")
+        XCTAssertEqual(header[17], "Subcategory Event #1")
+        XCTAssertEqual(header.last, "Notes 8")
+    }
+
+    func testSlotsJoinOverflowIntoLastSlot() {
+        XCTAssertEqual(DischargeListXLSX.slots(["A"], count: 3), ["A", "", ""])
+        XCTAssertEqual(DischargeListXLSX.slots(["A", "B", "C", "D"], count: 3), ["A", "B", "C; D"])
+    }
+
+    func testExcelRows() {
+        let caseItem = insert(SurgicalCase(
+            firstName: "Jane",
+            lastName: "Doe",
+            dateOfBirth: date(1958, 3, 14),
+            gender: .female,
+            surgeryDate: date(2026, 1, 12),
+            referringProvider: "Dr. Example",
+            procedures: ["AV replacement", "CABG"]
+        ))
+        caseItem.dischargeDate = date(2026, 1, 16)
+        caseItem.dischargeDestination = .snf
+        caseItem.dischargeNotes = "Sample discharge note"
+        caseItem.events.append(PostOpEvent(category: "Pulmonary", subcategory: "Prolonged ventilation", dateNoted: date(2026, 1, 13), note: "Extubated POD 2"))
+
+        let list = DischargeListXLSX.listRow(for: caseItem, banded: false)
+        XCTAssertEqual(list.count, DischargeListXLSX.listColumns.count)
+        XCTAssertEqual(DischargeListXLSX.lengthOfStay(caseItem), 4)
+        XCTAssertEqual(DischargeListXLSX.complicationsText(for: caseItem), "Pulmonary: Prolonged ventilation (01/13), Extubated POD 2")
+        XCTAssertEqual(list[10].style.fill, .attention) // SNF is highlighted
+        XCTAssertEqual(list[12].style.fill, .alert)     // complications are highlighted
+
+        let tristar = DischargeListXLSX.tristarRow(for: caseItem)
+        XCTAssertEqual(tristar.count, DischargeListXLSX.tristarHeader.count)
+        guard case .text(let event) = tristar[16].value, case .text(let subcategory) = tristar[17].value,
+              case .text(let note1) = tristar[34].value, case .text(let note2) = tristar[35].value else {
+            return XCTFail("Expected text cells")
+        }
+        XCTAssertEqual(event, "Pulmonary")
+        XCTAssertEqual(subcategory, "Prolonged ventilation")
+        XCTAssertEqual(note1, "Sample discharge note")
+        XCTAssertEqual(note2, "Pulmonary: Prolonged ventilation (01/13): Extubated POD 2")
+    }
+
+    func testExcelFileIsAZipWithBothSheets() {
+        let caseItem = insert(SurgicalCase(firstName: "Jane", lastName: "Doe & Co", surgeryDate: date(2026, 1, 12)))
+        caseItem.dischargeDate = date(2026, 1, 16)
+        let week = DischargeWeek.interval(containing: date(2026, 1, 16))
+        let data = DischargeListXLSX.render(cases: [caseItem], week: week)
+
+        XCTAssertEqual(Array(data.prefix(4)), [0x50, 0x4B, 0x03, 0x04])
+        // Entries are stored uncompressed, so the XML can be searched directly.
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains("xl/worksheets/sheet1.xml"))
+        XCTAssertTrue(text.contains("xl/worksheets/sheet2.xml"))
+        XCTAssertTrue(text.contains("<sheet name=\"Discharge list\""))
+        XCTAssertTrue(text.contains("<sheet name=\"Tristar format\""))
+        XCTAssertTrue(text.contains("Doe &amp; Co"))
+        XCTAssertFalse(text.contains("vbaProject"))
+        // The document title holds no PHI.
+        XCTAssertTrue(text.contains("<dc:title>Discharge list</dc:title>"))
+    }
 }

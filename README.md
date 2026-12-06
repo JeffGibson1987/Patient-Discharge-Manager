@@ -1,8 +1,8 @@
 # Case Log
 
 An iPhone case log for cardiac surgery. It records each operation with the patient's
-PHI, post-op events and discharge, and makes a weekly discharge list as a PDF that you
-share into your corporate Outlook.
+PHI, post-op events and discharge, and makes a weekly discharge list as an Excel workbook
+(or a PDF for printing) that you share into your corporate Outlook.
 
 This is **Phase 1**: everything stays on one iPhone. Phase 2 (sending the email from the
 app via Microsoft Graph) and Phase 3 (Azure backup and sync) come later.
@@ -38,8 +38,16 @@ The generated `CaseLog.xcodeproj` is not committed.
   Tristar discharge spreadsheet, each with a date and a note.
 - **Discharge:** date, destination (Home, SNF, Rehab, Other) and notes.
 - **Weekly discharge list:** pick a Monday-to-Sunday week, check the list, tap
-  **Share PDF**, and choose Outlook. The PDF has the same columns as the spreadsheet's
-  Discharge List sheet.
+  **Share Excel**, and choose Outlook. The workbook has two tabs:
+  - **Discharge list:** one readable row per patient for the office, with a title and summary,
+    complications in red, SNF and Rehab discharges in amber, filters, a frozen header, and
+    two columns for the office to fill in (Follow-up booked, with a Yes / No / Pending
+    dropdown, and Office notes). It prints landscape, one page wide.
+  - **Tristar format:** the 42 columns of the Discharge List sheet in the Tristar spreadsheet,
+    so rows can be copied and pasted into it. Notes 1 holds the discharge notes and the
+    following Notes columns hold each complication's note.
+
+  **Share PDF for printing** makes a read-only PDF of the same list.
 
 ## HIPAA safeguards in this build
 
@@ -51,7 +59,7 @@ The generated `CaseLog.xcodeproj` is not committed.
 | Screen privacy | A cover hides PHI in the app switcher |
 | Audit log | Unlocks, views, creates, edits, deletes, restores and exports are logged on the device (Settings > Audit log). The log holds no PHI |
 | Integrity | Deleted cases go to Recently Deleted for 30 days before they're purged |
-| Export | The PDF file name and metadata hold no PHI; AirDrop, Messages, Apple Mail, Print, Copy and Save to Photos are removed from the share sheet; the file is deleted as soon as sharing ends |
+| Export | The Excel and PDF file names and metadata hold no PHI, and the workbook has no macros; AirDrop, Messages, Apple Mail, Print, Copy and Save to Photos are removed from the share sheet; the file is deleted as soon as sharing ends |
 | Third parties | No analytics, crash reporting or other SDKs |
 
 Not yet done, and planned before wider use: blocking copy and paste of PHI, wiping after
