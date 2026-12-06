@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// Pick a week, check the list, create the PDF, and share it into Outlook.
+/// Pick a week, check the list, create the Excel file (or a PDF for printing), and share it into Outlook.
 struct DischargeExportView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -55,6 +55,13 @@ struct DischargeExportView: View {
                     }
                 }
 
+                Section {
+                    Button("Share PDF for printing") { share(.pdf) }
+                        .disabled(casesInWeek.isEmpty)
+                } footer: {
+                    Text("Share Excel sends a workbook the office can sort, filter and paste into the Tristar spreadsheet. The PDF is read-only.")
+                }
+
                 if let errorMessage {
                     Section {
                         Text(errorMessage).foregroundStyle(.red)
@@ -68,7 +75,7 @@ struct DischargeExportView: View {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Share PDF") { createPDF() }
+                    Button("Share Excel") { share(.excel) }
                         .disabled(casesInWeek.isEmpty)
                 }
             }
@@ -82,15 +89,19 @@ struct DischargeExportView: View {
         }
     }
 
-    private func createPDF() {
+    private func share(_ format: ExportFormat) {
         let cases = casesInWeek
-        let data = DischargeListPDF.render(cases: cases, week: week)
+        let data: Data
+        switch format {
+        case .excel: data = DischargeListXLSX.render(cases: cases, week: week)
+        case .pdf: data = DischargeListPDF.render(cases: cases, week: week)
+        }
         do {
-            let url = try ExportFiles.write(data, weekStart: week.start)
-            export = ExportedFile(url: url, caseCount: cases.count)
+            let url = try ExportFiles.write(data, weekStart: week.start, fileExtension: format.fileExtension)
+            export = ExportedFile(url: url, caseCount: cases.count, format: format)
             errorMessage = nil
         } catch {
-            errorMessage = "Could not create the PDF: \(error.localizedDescription)"
+            errorMessage = "Could not create the \(format.name) file: \(error.localizedDescription)"
         }
     }
 
@@ -98,8 +109,27 @@ struct DischargeExportView: View {
         ExportFiles.remove(file.url)
         export = nil
         let destination = activity?.rawValue ?? "none"
-        let detail = "Week of \(DischargeWeek.label(for: week)), \(file.caseCount) patients, to \(destination), \(completed ? "sent" : "cancelled")"
+        let detail = "\(file.format.name) for week of \(DischargeWeek.label(for: week)), \(file.caseCount) patients, to \(destination), \(completed ? "sent" : "cancelled")"
         AuditLog.record(.export, detail: detail, in: context)
+    }
+}
+
+enum ExportFormat {
+    case excel
+    case pdf
+
+    var name: String {
+        switch self {
+        case .excel: return "Excel"
+        case .pdf: return "PDF"
+        }
+    }
+
+    var fileExtension: String {
+        switch self {
+        case .excel: return "xlsx"
+        case .pdf: return "pdf"
+        }
     }
 }
 
@@ -107,6 +137,7 @@ struct ExportedFile: Identifiable {
     let id = UUID()
     let url: URL
     let caseCount: Int
+    let format: ExportFormat
 }
 
 /// The iOS share sheet, without the built-in destinations that would put PHI
